@@ -1,0 +1,127 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile containing balances, status, streaks, xp, levels, and completed quests.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "username": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "city": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "level": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "coinsApproved": { "type": "integer" },
+        "coinsPending": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "lastCheckIn": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "blocked"] },
+        "isVip": { "type": "boolean" },
+        "completedQuests": { "type": "array" },
+        "referralCode": { "type": "string" },
+        "referredBy": { "type": "string" },
+        "referralCount": { "type": "integer" }
+      },
+      "required": ["id", "name", "username", "email", "phone", "city", "createdAt", "level", "xp", "coinsApproved", "coinsPending", "streak", "status", "isVip"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Log representing dynamic cash actions including checking-in, watching ads, invitations, and withdrawals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["earn_ad", "earn_checkin", "earn_invite", "earn_quest", "withdraw_pix", "withdraw_paypal"] },
+        "amount": { "type": "integer" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "completed", "rejected"] },
+        "date": { "type": "string" },
+        "pixKey": { "type": "string" },
+        "payPalEmail": { "type": "string" },
+        "accountName": { "type": "string" }
+      },
+      "required": ["id", "userId", "type", "amount", "description", "status", "date"]
+    },
+    "Quest": {
+      "title": "Quest",
+      "description": "Active tasks for rewarding coins to players on completed milestones.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "rewardCoins": { "type": "integer" },
+        "type": { "type": "string", "enum": ["ad", "invite", "daily", "special", "duration"] },
+        "progress": { "type": "integer" },
+        "target": { "type": "integer" },
+        "isCompleted": { "type": "boolean" }
+      },
+      "required": ["id", "title", "description", "rewardCoins", "type", "progress", "target", "isCompleted"]
+    },
+    "RankingUser": {
+      "title": "RankingUser",
+      "description": "User aggregated score in Leaderboard.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "avatar": { "type": "string" },
+        "coins": { "type": "integer" },
+        "level": { "type": "integer" }
+      },
+      "required": ["id", "name", "avatar", "coins", "level"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Configurations for rewards and min withdrawal.",
+      "type": "object",
+      "properties": {
+        "minWithdrawCoins": { "type": "integer" },
+        "conversionRate": { "type": "integer" },
+        "inviteReward": { "type": "integer" },
+        "dailyCheckInReward": { "type": "integer" },
+        "adReward": { "type": "integer" },
+        "totalEarnedTodayLimit": { "type": "integer" }
+      },
+      "required": ["minWithdrawCoins", "conversionRate", "inviteReward", "dailyCheckInReward", "adReward", "totalEarnedTodayLimit"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Sequential user count or other metrics trackers.",
+      "type": "object",
+      "properties": {
+        "count": { "type": "integer" }
+      },
+      "required": ["count"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Individual user record."
+    },
+    "transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Dynamic transactions log records."
+    },
+    "quests/{questId}": {
+      "schema": "Quest",
+      "description": "Quests configuration to award user coins."
+    },
+    "ranking/{rankId}": {
+      "schema": "RankingUser",
+      "description": "Leaderboard rank list items."
+    },
+    "config/{configId}": {
+      "schema": "AppConfig",
+      "description": "Global config parameter items."
+    },
+    "counters/{counterId}": {
+      "schema": "Counter",
+      "description": "Monotonically increasing user counters."
+    }
+  }
+}

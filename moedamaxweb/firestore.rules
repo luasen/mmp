@@ -1,0 +1,257 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. GLOBAL SAFETY NET (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. REUSABLE PRIMITIVES & IDENTITY WORKFLOWS
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true || 
+        (request.auth.token.keys().hasAny(['firebase']) && request.auth.token.firebase != null && (
+          request.auth.token.firebase.sign_in_provider == 'google.com' ||
+          request.auth.token.firebase.sign_in_provider == 'anonymous' ||
+          request.auth.token.firebase.sign_in_provider == 'password'
+        ))
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == 'TIsMoDiSMQXdQbyIOfpOaVvlXBF3' ||
+        (
+          request.auth.token.keys().hasAny(['email']) && (
+            request.auth.token.email == 'luancarlossena.lcs@gmail.com' || 
+            request.auth.token.email == 'luancarlossena.LCS@gmail.com' ||
+            request.auth.token.email == 'contato@moedamaxplay.com'
+          )
+        )
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasMatchingTx(userId, existingCoins, incomingCoins) {
+      return (incomingCoins - existingCoins) <= 0 || 
+             isAdmin() ||
+             exists(/databases/$(database)/documents/transactions/$( "tx_ad_" + userId + "_" + string(incomingCoins) )) ||
+             exists(/databases/$(database)/documents/transactions/$( "tx_checkin_" + userId + "_" + string(incomingCoins) )) ||
+             exists(/databases/$(database)/documents/transactions/$( "tx_box_" + userId + "_" + string(incomingCoins) )) ||
+             exists(/databases/$(database)/documents/transactions/$( "tx_invite_" + userId + "_" + string(incomingCoins) )) ||
+             exists(/databases/$(database)/documents/transactions/$( "tx_quest_" + userId + "_" + string(incomingCoins) ));
+    }
+
+    // 3. SCHEMA VALIDATION BLUEPRINTS
+    function isValidUser(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() <= 100
+        && (!data.keys().hasAny(['username']) || data.username == null || (data.username is string && data.username.size() <= 100))
+        && data.email is string && data.email.size() <= 100
+        && (!data.keys().hasAny(['phone']) || data.phone == null || (data.phone is string && data.phone.size() <= 100))
+        && (!data.keys().hasAny(['city']) || data.city == null || (data.city is string && data.city.size() <= 100))
+        && data.createdAt is string && data.createdAt.size() <= 50
+        && data.level is int && data.level >= 1
+        && data.xp is int && data.xp >= 0
+        && data.coinsApproved is int && data.coinsApproved >= 0
+        && data.coinsPending is int && data.coinsPending >= 0
+        && data.streak is int && data.streak >= 0
+        && (data.lastCheckIn == null || (data.lastCheckIn is string && data.lastCheckIn.size() <= 100))
+        && data.status is string && (data.status == 'active' || data.status == 'blocked')
+        && data.isVip is bool
+        && data.completedQuests is list && data.completedQuests.size() <= 500
+        && (!data.keys().hasAny(['referralCode']) || (data.referralCode is string && data.referralCode.size() <= 50))
+        && (!data.keys().hasAny(['referredBy']) || data.referredBy == null || (data.referredBy is string && data.referredBy.size() <= 50))
+        && (!data.keys().hasAny(['referralCount']) || (data.referralCount is int && data.referralCount >= 0))
+        && (!data.keys().hasAny(['questProgressMap']) || data.questProgressMap is map)
+        && (!data.keys().hasAny(['watchedAdsCount']) || (data.watchedAdsCount is int && data.watchedAdsCount >= 0));
+    }
+
+    function isValidTransaction(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.userId is string && data.userId.size() <= 128
+        && data.type is string && (data.type == 'earn_ad' || data.type == 'earn_checkin' || data.type == 'earn_invite' || data.type == 'earn_quest' || data.type == 'withdraw_pix' || data.type == 'withdraw_paypal')
+        && data.amount is int && data.amount >= 0
+        && data.description is string && data.description.size() <= 200
+        && data.status is string && (data.status == 'pending' || data.status == 'completed' || data.status == 'rejected')
+        && data.date is string && data.date.size() >= 10 && data.date.size() <= 30
+        && (!data.keys().hasAny(['pixKey']) || (data.pixKey is string && data.pixKey.size() <= 100))
+        && (!data.keys().hasAny(['payPalEmail']) || (data.payPalEmail is string && data.payPalEmail.size() <= 100))
+        && (!data.keys().hasAny(['accountName']) || (data.accountName is string && data.accountName.size() <= 100));
+    }
+
+    function isValidQuest(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.rewardCoins is int && data.rewardCoins >= 0
+        && data.type is string && (data.type == 'ad' || data.type == 'invite' || data.type == 'daily' || data.type == 'special' || data.type == 'duration')
+        && data.progress is int && data.progress >= 0
+        && data.target is int && data.target >= 1
+        && data.isCompleted is bool;
+    }
+
+    function isValidRankingUser(data) {
+      return data.id is string && data.id.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.avatar is string && data.avatar.size() <= 200
+        && data.coins is int && data.coins >= 0
+        && data.level is int && data.level >= 1;
+    }
+
+    function isValidAppConfig(data) {
+      return data.minWithdrawCoins is int && data.minWithdrawCoins >= 0
+        && data.conversionRate is int && data.conversionRate >= 1
+        && data.inviteReward is int && data.inviteReward >= 0
+        && data.dailyCheckInReward is int && data.dailyCheckInReward >= 0
+        && data.adReward is int && data.adReward >= 0
+        && data.totalEarnedTodayLimit is int && data.totalEarnedTodayLimit >= 0;
+    }
+
+    // 4. COLLECTION ACCESS CONTROLS
+
+    // Users collection
+    match /users/{userId} {
+      // Direct profiles contain PII. Block blanket reads.
+      allow get: if isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn();
+      
+      allow create: if isSignedIn() && isOwner(userId) && isEmailVerified() && isValidUser(incoming());
+      
+      allow update: if isSignedIn() && isEmailVerified() && (
+        isAdmin() ||
+        (isOwner(userId) && isValidUser(incoming()) && (
+          isAdmin() ||
+          (
+            // Ensure original metadata/email/status fields are immutable for regular user edits
+            incoming().id == existing().id &&
+            incoming().email == existing().email &&
+            incoming().status == existing().status &&
+            (
+              // Allow modifying fields including profile, stats, quests, and referral attributes
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'city', 'phone', 'coinsApproved', 'coinsPending', 'streak', 'lastCheckIn', 'xp', 'level', 'completedQuests', 'questProgressMap', 'referralCode', 'referredBy', 'referralCount', 'watchedAdsCount'])
+            ) &&
+            hasMatchingTx(userId, existing().coinsApproved, incoming().coinsApproved)
+          )
+        )) || (
+          // Allow a user to update another user if they are recording a valid referral inviteReward and referralCount increment
+          !isOwner(userId) && isValidUser(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().email == existing().email &&
+          incoming().status == existing().status &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['coinsApproved', 'referralCount']) &&
+          incoming().coinsApproved == existing().coinsApproved + get(/databases/$(database)/documents/config/global).data.inviteReward &&
+          incoming().referralCount == existing().referralCount + 1
+        )
+      );
+      
+      allow delete: if isSignedIn() && (isOwner(userId) || isAdmin());
+    }
+
+    // Transactions log
+    match /transactions/{transactionId} {
+      // Validate document ID path variable
+      allow get: if isSignedIn() && isValidId(transactionId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      
+      allow create: if isSignedIn() && isEmailVerified() && isValidTransaction(incoming()) && (
+        (incoming().userId == request.auth.uid && (
+          (incoming().type == 'earn_ad' && incoming().amount == get(/databases/$(database)/documents/config/global).data.adReward) ||
+          (incoming().type == 'earn_checkin' && incoming().amount <= get(/databases/$(database)/documents/config/global).data.dailyCheckInReward + 50) ||
+          (incoming().type == 'earn_quest' && incoming().amount <= 100) ||
+          (incoming().type == 'earn_invite' && incoming().amount == get(/databases/$(database)/documents/config/global).data.inviteReward) ||
+          (incoming().type == 'withdraw_pix' || incoming().type == 'withdraw_paypal')
+        )) ||
+        (
+          incoming().type == 'earn_invite' && 
+          incoming().amount == get(/databases/$(database)/documents/config/global).data.inviteReward &&
+          exists(/databases/$(database)/documents/users/$(incoming().userId))
+        )
+      );
+      
+      allow update: if isSignedIn() && isEmailVerified() && isValidTransaction(incoming()) && (
+        isAdmin() ||
+        (
+          // Normal users are completely forbidden from editing submitted/approved transaction history logs
+          false
+        )
+      );
+      
+      allow delete: if isSignedIn() && isAdmin();
+    }
+
+    // Quests config
+    match /quests/{questId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidQuest(incoming());
+      allow update: if isSignedIn() && isAdmin() && isValidQuest(incoming());
+      allow delete: if isSignedIn() && isAdmin();
+    }
+
+    // Ranking/Leaderboard items
+    match /ranking/{rankId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidRankingUser(incoming()) && (
+        isOwner(rankId) ||
+        isAdmin() ||
+        incoming().coins == get(/databases/$(database)/documents/users/$(rankId)).data.coinsApproved
+      );
+      allow update: if isSignedIn() && isEmailVerified() && isValidRankingUser(incoming()) && (
+        isOwner(rankId) || 
+        isAdmin() || 
+        incoming().coins == get(/databases/$(database)/documents/users/$(rankId)).data.coinsApproved
+      );
+      allow delete: if isSignedIn() && (isOwner(rankId) || isAdmin());
+    }
+
+    // Global configuration
+    match /config/{configId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidAppConfig(incoming());
+      allow update, delete: if isSignedIn() && isAdmin() && isValidAppConfig(incoming());
+    }
+
+    // Custom configuration and stats
+    match /configuracoes/{docId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn();
+    }
+
+    // Monotonically increasing counters
+    match /counters/{counterId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn();
+    }
+
+    // Admin direct rules
+    match /admins/{adminId} {
+      allow read, write: if isSignedIn() && isAdmin();
+    }
+
+    // Connection test rules
+    match /test/{testId} {
+      allow read: if isSignedIn();
+    }
+  }
+}

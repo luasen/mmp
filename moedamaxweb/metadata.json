@@ -1,0 +1,6 @@
+{
+  "name": "Moeda Max Play",
+  "description": "Plataforma profissional de recompensas, gamificação e tarefas diárias.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
